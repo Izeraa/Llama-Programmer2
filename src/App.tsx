@@ -76,7 +76,7 @@ const MODEL_PRESETS: ModelPreset[] = [
   },
   {
     id: 'qwen25-coder-1.5b',
-    label: 'Qwen 2.5 Coder 1.5B',
+    label: 'Qwen 2.5 Coder 1.5B Q4_K_M',
     category: 'code',
     sizeLabel: '1.0 GB',
     modelFileName: 'qwen2.5-coder-1.5b-instruct-q4_k_m.gguf',
@@ -251,6 +251,10 @@ export default function App() {
   const [runMode, setRunMode] = useState<RunMode>('termux_llama_server');
   const [hardwareMode, setHardwareMode] = useState<HardwareMode>('disable');
   const [perfMode, setPerfMode] = useState<PerfMode>('balanced');
+  const [threads, setThreads] = useState<number>(2);
+  const [ctxSize, setCtxSize] = useState<number>(1024);
+  const [useMlock, setUseMlock] = useState<boolean>(false);
+  const [useNoMmap, setUseNoMmap] = useState<boolean>(false);
   const [port, setPort] = useState<number>(8080);
   const [exposeLan, setExposeLan] = useState<boolean>(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -280,27 +284,44 @@ export default function App() {
     [selectedPresetId]
   );
 
+  const handlePerfChange = (nextPerf: PerfMode) => {
+    setPerfMode(nextPerf);
+    const cfg = PERF_CONFIG[nextPerf];
+    setCtxSize(cfg.contextSize);
+    setThreads(Math.min(20, Math.max(1, Number(cfg.threadsHint) || 2)));
+  };
+
   const generatedArtifacts = useMemo(() => {
     const safePort = Number.isFinite(port) ? Math.min(65535, Math.max(1024, port)) : 8080;
+    const safeThreads = Number.isFinite(threads) ? Math.min(20, Math.max(1, Math.round(threads))) : 2;
+    const safeCtxSize = Number.isFinite(ctxSize) ? Math.min(32768, Math.max(256, Math.round(ctxSize))) : 1024;
     const bindHost = exposeLan ? '0.0.0.0' : '127.0.0.1';
-    const perf = PERF_CONFIG[perfMode];
     const ngl = hardwareMode === 'auto' ? 20 : 0;
+
+    const cliFlags = [
+      `--threads ${safeThreads}`,
+      `--ctx-size ${safeCtxSize}`,
+      useMlock ? '--mlock' : null,
+      useNoMmap ? '--no-mmap' : null,
+    ]
+      .filter(Boolean)
+      .join(' ');
 
     const argsText = [
       '-m',
       `/zip/${selectedPreset.modelFileName}`,
-      '-c',
-      String(perf.contextSize),
+      '--ctx-size',
+      String(safeCtxSize),
       '-n',
       '512',
       '--threads',
-      perf.threadsHint,
+      String(safeThreads),
       '--gpu',
       hardwareMode,
       '-ngl',
       String(ngl),
-      '--load-mode',
-      'mmap',
+      ...(useMlock ? ['--mlock'] : []),
+      ...(useNoMmap ? ['--no-mmap'] : ['--load-mode', 'mmap']),
       '...',
     ].join('\n');
 
@@ -312,22 +333,51 @@ export default function App() {
         `BRAINS_DIR="$HOME/LlamaProgrammer/.brains"; mkdir -p "$BRAINS_DIR/models" && cd "$BRAINS_DIR"`,
         `M=$(ls -S "$BRAINS_DIR/models/${selectedPreset.modelFileName}" "/sdcard/LlamaProgrammer/.brains/models/${selectedPreset.modelFileName}" "/sdcard/WaylandDroid/.brains/models/${selectedPreset.modelFileName}" 2>/dev/null | head -n1)`,
         `[ ! -s "$M" ] && curl -fL --retry 3 -C - -o "$BRAINS_DIR/models/${selectedPreset.modelFileName}.part" '${selectedPreset.url}' && mv "$BRAINS_DIR/models/${selectedPreset.modelFileName}.part" "$BRAINS_DIR/models/${selectedPreset.modelFileName}" && M="$BRAINS_DIR/models/${selectedPreset.modelFileName}"`,
-        `llama-server -m "$M" -c ${perf.contextSize} -t ${perf.threadsHint} -ngl ${ngl} --port ${safePort} --host ${bindHost}`,
+        `llama-server -m "$M" --host ${bindHost} --port ${safePort} ${cliFlags} -ngl ${ngl}`,
       ].join('\n');
     } else {
       commandScript = [
         `BRAINS_DIR="$HOME/LlamaProgrammer/.brains"; mkdir -p "$BRAINS_DIR/models" && cd "$BRAINS_DIR"`,
-        `sh "$BRAINS_DIR/${selectedPreset.outputLlamafileName}" --server --nobrowser --host ${bindHost} --port ${safePort} || \\`,
-        `  llama-server -m "$BRAINS_DIR/models/${selectedPreset.modelFileName}" -c ${perf.contextSize} -t ${perf.threadsHint} -ngl ${ngl} --port ${safePort} --host ${bindHost}`,
+        `sh "$BRAINS_DIR/${selectedPreset.outputLlamafileName}" --server --nobrowser --host ${bindHost} --port ${safePort} ${cliFlags} || \\`,
+        `  llama-server -m "$BRAINS_DIR/models/${selectedPreset.modelFileName}" --host ${bindHost} --port ${safePort} ${cliFlags} -ngl ${ngl}`,
       ].join('\n');
     }
+
+    const directLines = [
+      runMode === 'llamafile_sh'
+        ? `llamafile -m ${selectedPreset.modelFileName} \\`
+        : `llama-server -m ${selectedPreset.modelFileName} \\`,
+      ...(runMode === 'llamafile_sh' ? ['  --server \\'] : []),
+      `  --host ${bindHost} \\`,
+      `  --port ${safePort} \\`,
+      `  --threads ${safeThreads} \\`,
+      `  --ctx-size ${safeCtxSize}`,
+    ];
+    if (useMlock) {
+      directLines[directLines.length - 1] += ' \\';
+      directLines.push('  --mlock');
+    }
+    if (useNoMmap) {
+      directLines[directLines.length - 1] += ' \\';
+      directLines.push('  --no-mmap');
+    }
+    const directCliSnippet = directLines.join('\n');
 
     const grifoSnippet = exposeLan
       ? `http://<IP_DO_CELULAR>:${safePort}/v1`
       : `adb forward tcp:${safePort} tcp:${safePort} && export OPENAI_BASE_URL=http://127.0.0.1:${safePort}/v1`;
 
-    return { safePort, bindHost, argsText, commandScript, grifoSnippet };
-  }, [selectedPreset, runMode, hardwareMode, perfMode, port, exposeLan]);
+    return {
+      safePort,
+      safeThreads,
+      safeCtxSize,
+      bindHost,
+      argsText,
+      commandScript,
+      directCliSnippet,
+      grifoSnippet,
+    };
+  }, [selectedPreset, runMode, hardwareMode, threads, ctxSize, useMlock, useNoMmap, port, exposeLan]);
 
   const filteredCatalog = useMemo(() => {
     const q = catalogSearch.trim().toLowerCase();
@@ -699,12 +749,12 @@ export default function App() {
 
                   <div>
                     <label className="block text-xs font-medium text-slate-300 mb-1.5" htmlFor="perf-select">
-                      Desempenho
+                      Perfil Base
                     </label>
                     <select
                       id="perf-select"
                       value={perfMode}
-                      onChange={(e) => setPerfMode(e.target.value as PerfMode)}
+                      onChange={(e) => handlePerfChange(e.target.value as PerfMode)}
                       className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-emerald-500"
                     >
                       <option value="balanced">Equilibrado (ctx 2048)</option>
@@ -713,6 +763,68 @@ export default function App() {
                       <option value="max">Máximo (ctx 8192)</option>
                     </select>
                   </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-300 mb-1.5" htmlFor="threads-select">
+                      Threads (--threads 1..20)
+                    </label>
+                    <select
+                      id="threads-select"
+                      value={threads}
+                      onChange={(e) => setThreads(Number(e.target.value) || 2)}
+                      className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs font-mono text-slate-100 focus:outline-none focus:border-emerald-500"
+                    >
+                      {Array.from({ length: 20 }, (_, i) => i + 1).map((n) => (
+                        <option key={n} value={n}>
+                          --threads {n}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-slate-300 mb-1.5" htmlFor="ctx-input">
+                      Contexto (--ctx-size)
+                    </label>
+                    <input
+                      id="ctx-input"
+                      type="number"
+                      min={256}
+                      max={32768}
+                      step={256}
+                      value={ctxSize}
+                      onChange={(e) => setCtxSize(Number(e.target.value) || 1024)}
+                      className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs font-mono text-slate-100 focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <label className="flex items-start gap-2.5 px-3 py-2 rounded-lg border border-slate-700 bg-slate-950 text-xs text-slate-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={useNoMmap}
+                      onChange={(e) => setUseNoMmap(e.target.checked)}
+                      className="accent-emerald-500 mt-0.5"
+                    />
+                    <span>
+                      <span className="font-mono text-emerald-300">--no-mmap</span> · Impede mapeamento via FUSE no Android e força leitura direta estável
+                    </span>
+                  </label>
+
+                  <label className="flex items-start gap-2.5 px-3 py-2 rounded-lg border border-slate-700 bg-slate-950 text-xs text-slate-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={useMlock}
+                      onChange={(e) => setUseMlock(e.target.checked)}
+                      className="accent-emerald-500 mt-0.5"
+                    />
+                    <span>
+                      <span className="font-mono text-emerald-300">--mlock</span> · Trava o modelo na RAM física para evitar swap e travamentos
+                    </span>
+                  </label>
                 </div>
 
                 <div className="grid grid-cols-2 gap-3 items-end">
@@ -745,8 +857,20 @@ export default function App() {
               <div className="pt-4 border-t border-slate-800 space-y-2 text-xs text-slate-400">
                 <div className="flex justify-between">
                   <span>Bind efetivo</span>
-                  <span className="font-mono text-slate-200">
+                  <span className="font-mono text-slate-200 tabular-nums">
                     {generatedArtifacts.bindHost}:{generatedArtifacts.safePort}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Threads / Contexto</span>
+                  <span className="font-mono text-slate-200 tabular-nums">
+                    {generatedArtifacts.safeThreads} threads · ctx {generatedArtifacts.safeCtxSize}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span>Memória</span>
+                  <span className="font-mono text-slate-200">
+                    {useNoMmap ? '--no-mmap' : 'mmap'} · {useMlock ? '--mlock' : 'sem mlock'}
                   </span>
                 </div>
                 <div className="flex justify-between">
@@ -765,7 +889,26 @@ export default function App() {
               <div className="bg-slate-900/50 border border-slate-800 rounded-xl overflow-hidden">
                 <div className="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between">
                   <span className="text-xs font-semibold text-slate-200">
-                    Script gerado (Termux RUN_COMMAND Nativo)
+                    Comando direto (Termux / CLI)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => copyText('direct-cli', generatedArtifacts.directCliSnippet)}
+                    className="px-3 py-1.5 text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-100 rounded-md transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  >
+                    {copiedId === 'direct-cli' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copiedId === 'direct-cli' ? 'Copiado' : 'Copiar'}
+                  </button>
+                </div>
+                <pre className="p-5 text-xs font-mono text-sky-300 overflow-x-auto leading-relaxed">
+                  {generatedArtifacts.directCliSnippet}
+                </pre>
+              </div>
+
+              <div className="bg-slate-900/50 border border-slate-800 rounded-xl overflow-hidden">
+                <div className="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between">
+                  <span className="text-xs font-semibold text-slate-200">
+                    Script completo (Termux RUN_COMMAND Nativo)
                   </span>
                   <button
                     type="button"

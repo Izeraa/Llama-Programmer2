@@ -58,7 +58,7 @@ object ModelCatalog {
             "https://huggingface.co/bartowski/google_gemma-3-1b-it-GGUF/resolve/main/google_gemma-3-1b-it-Q4_K_M.gguf"
         ),
         QwenPreset(
-            "Qwen 2.5 Coder 1.5B (~1.0 GB · Código)",
+            "Qwen 2.5 Coder 1.5B Q4_K_M (~1.0 GB · Código)",
             "qwen2.5-coder-1.5b-instruct-q4_k_m.gguf",
             "Qwen2.5-Coder-1.5B.llamafile",
             "https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/main/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf"

@@ -95,11 +95,21 @@ class LlamaProgrammerActivity : AppCompatActivity() {
     private lateinit var termuxStatusText: TextView
     private lateinit var termuxCommandInput: EditText
     private lateinit var termuxOutputText: TextView
+    private lateinit var threadsSpinner: Spinner
+    private lateinit var ctxSizeInput: EditText
+    private lateinit var mlockCheck: CheckBox
+    private lateinit var noMmapCheck: CheckBox
+    private lateinit var tuningPreviewText: TextView
 
     private var selectedPresetIndex = 0
     private var selectedHardwareIndex = 0
     private var selectedPerfIndex = 0
     private var selectedRunModeIndex = 0
+    private var customThreadsCount = 2
+    private var customCtxSize = 1024
+    private var useMlock = false
+    private var useNoMmap = false
+    private var syncingTuningControls = false
     private var exposeLan = false
     private var serverPort = LlamaServerContract.DEFAULT_PORT
     private var syncingLanControls = false
@@ -746,13 +756,152 @@ class LlamaProgrammerActivity : AppCompatActivity() {
             android.R.layout.simple_spinner_dropdown_item,
             perfOptions.map { it.label }
         )
+        var perfInitSkipped = false
         perfSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
                 selectedPerfIndex = pos
+                if (!perfInitSkipped) {
+                    perfInitSkipped = true
+                    return
+                }
+                val total = max(2, Runtime.getRuntime().availableProcessors()).coerceIn(1, 20)
+                val perf = perfOptions.getOrNull(pos) ?: perfOptions[0]
+                val presetThreads = when (perf.mode) {
+                    "eco" -> 1
+                    "balanced" -> max(1, total / 2)
+                    else -> total
+                }.coerceIn(1, 20)
+                syncingTuningControls = true
+                customThreadsCount = presetThreads
+                customCtxSize = perf.contextSize
+                if (::threadsSpinner.isInitialized) threadsSpinner.setSelection(presetThreads - 1)
+                if (::ctxSizeInput.isInitialized) ctxSizeInput.setText(perf.contextSize.toString())
+                syncingTuningControls = false
+                refreshTuningPreview()
             }
             override fun onNothingSelected(parent: AdapterView<*>?) {}
         }
         execCard.addView(perfSpinner)
+
+        // Parâmetros manuais: --threads (1..20), --ctx-size, --mlock e --no-mmap
+        val tuningNumRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+
+        val threadsCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = dp(8)
+            }
+        }
+        threadsCol.addView(TextView(this).apply {
+            text = "Threads (--threads 1..20)"
+            setTextColor(Color.parseColor("#CBD5E1"))
+            textSize = 11f
+            setPadding(0, 0, 0, dp(4))
+        })
+        threadsSpinner = Spinner(this).apply {
+            background = cardDrawable("#0F172A", "#334155")
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+        }
+        val threadChoices = (1..20).map { n -> "$n ${if (n == 1) "thread" else "threads"}" }
+        threadsSpinner.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            threadChoices
+        )
+        threadsSpinner.setSelection((customThreadsCount - 1).coerceIn(0, 19))
+        threadsSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                if (!syncingTuningControls) {
+                    customThreadsCount = (pos + 1).coerceIn(1, 20)
+                    refreshTuningPreview()
+                }
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+        threadsCol.addView(threadsSpinner)
+        tuningNumRow.addView(threadsCol)
+
+        val ctxCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        ctxCol.addView(TextView(this).apply {
+            text = "Contexto (--ctx-size)"
+            setTextColor(Color.parseColor("#CBD5E1"))
+            textSize = 11f
+            setPadding(0, 0, 0, dp(4))
+        })
+        ctxSizeInput = EditText(this).apply {
+            styleInput(this, "1024")
+            setText(customCtxSize.toString())
+            inputType = InputType.TYPE_CLASS_NUMBER
+            textSize = 12f
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: Editable?) {
+                    if (!syncingTuningControls) {
+                        val parsed = s?.toString()?.trim()?.toIntOrNull()
+                        if (parsed != null && parsed in 256..32768) {
+                            customCtxSize = parsed
+                        }
+                        refreshTuningPreview()
+                    }
+                }
+            })
+        }
+        ctxCol.addView(ctxSizeInput)
+        tuningNumRow.addView(ctxCol)
+        execCard.addView(tuningNumRow)
+
+        noMmapCheck = CheckBox(this).apply {
+            text = "--no-mmap (Leitura direta estável sem FUSE mmap)"
+            isChecked = useNoMmap
+            setTextColor(Color.parseColor("#E2E8F0"))
+            textSize = 11f
+            setOnCheckedChangeListener { _, checked ->
+                useNoMmap = checked
+                refreshTuningPreview()
+            }
+        }
+        execCard.addView(noMmapCheck)
+
+        mlockCheck = CheckBox(this).apply {
+            text = "--mlock (Travar modelo na RAM física, evita swap)"
+            isChecked = useMlock
+            setTextColor(Color.parseColor("#E2E8F0"))
+            textSize = 11f
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(6) }
+            setOnCheckedChangeListener { _, checked ->
+                useMlock = checked
+                refreshTuningPreview()
+            }
+        }
+        execCard.addView(mlockCheck)
+
+        tuningPreviewText = TextView(this).apply {
+            text = "Flags extras: ${buildCliFlagsSuffix()}"
+            setTextColor(Color.parseColor("#93C5FD"))
+            setBackgroundColor(Color.parseColor("#020617"))
+            typeface = Typeface.MONOSPACE
+            textSize = 11f
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(8) }
+        }
+        execCard.addView(tuningPreviewText)
 
         val brainRowExec = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1158,11 +1307,31 @@ class LlamaProgrammerActivity : AppCompatActivity() {
     }
 
     private fun resolveThreadsCount(): Int {
-        val total = max(2, Runtime.getRuntime().availableProcessors())
-        return when (perfOptions.getOrNull(selectedPerfIndex)?.mode) {
-            "eco" -> 1
-            "balanced" -> max(1, total / 2)
-            else -> total
+        return customThreadsCount.coerceIn(1, 20)
+    }
+
+    private fun resolveContextSize(): Int {
+        val parsed = if (::ctxSizeInput.isInitialized) {
+            ctxSizeInput.text.toString().trim().toIntOrNull()
+        } else {
+            null
+        }
+        return (parsed ?: customCtxSize).coerceIn(256, 32768)
+    }
+
+    private fun buildCliFlagsSuffix(): String {
+        val flags = mutableListOf(
+            "--threads ${resolveThreadsCount()}",
+            "--ctx-size ${resolveContextSize()}"
+        )
+        if (useMlock) flags.add("--mlock")
+        if (useNoMmap) flags.add("--no-mmap")
+        return flags.joinToString(" ")
+    }
+
+    private fun refreshTuningPreview() {
+        if (::tuningPreviewText.isInitialized) {
+            tuningPreviewText.text = "Flags Termux/CLI: ${buildCliFlagsSuffix()}"
         }
     }
 
@@ -1337,13 +1506,13 @@ class LlamaProgrammerActivity : AppCompatActivity() {
 
     private fun buildArgsText(modelName: String): String {
         val hw = hardwareOptions.getOrNull(selectedHardwareIndex) ?: hardwareOptions[0]
-        val perf = perfOptions.getOrNull(selectedPerfIndex) ?: perfOptions[0]
         val threads = resolveThreadsCount()
-        return listOf(
+        val ctxSize = resolveContextSize()
+        val args = mutableListOf(
             "-m",
             "/zip/$modelName",
-            "-c",
-            perf.contextSize.toString(),
+            "--ctx-size",
+            ctxSize.toString(),
             "-n",
             "512",
             "--threads",
@@ -1351,11 +1520,19 @@ class LlamaProgrammerActivity : AppCompatActivity() {
             "--gpu",
             hw.backend,
             "-ngl",
-            hw.gpuLayers.toString(),
-            "--load-mode",
-            "mmap",
-            "..."
-        ).joinToString("\n") + "\n"
+            hw.gpuLayers.toString()
+        )
+        if (useMlock) {
+            args.add("--mlock")
+        }
+        if (useNoMmap) {
+            args.add("--no-mmap")
+        } else {
+            args.add("--load-mode")
+            args.add("mmap")
+        }
+        args.add("...")
+        return args.joinToString("\n") + "\n"
     }
 
     private fun resolveTargetUrl(modelName: String, outputName: String): String {
@@ -1383,8 +1560,7 @@ class LlamaProgrammerActivity : AppCompatActivity() {
     private fun resolveQuickShCommand(modelName: String, outputName: String): String {
         val runMode = nativeRunModes.getOrNull(selectedRunModeIndex)?.mode ?: "termux_llama_server"
         val hw = hardwareOptions.getOrNull(selectedHardwareIndex) ?: hardwareOptions[0]
-        val perf = perfOptions.getOrNull(selectedPerfIndex) ?: perfOptions[0]
-        val threads = resolveThreadsCount()
+        val cliFlags = buildCliFlagsSuffix()
         val rawUrl = resolveTargetUrl(modelName, outputName)
         val appModelsDir = modelsDir.absolutePath
         val appBrainsDir = brainsDir.absolutePath
@@ -1393,12 +1569,12 @@ class LlamaProgrammerActivity : AppCompatActivity() {
         val bindHost = if (exposeLan) LlamaServerContract.LAN_HOST else LlamaServerContract.LOCAL_HOST
 
         if (runMode == "llamafile_sh") {
-            return "$unlockPrefix; BRAINS_DIR=\"\$HOME/LlamaProgrammer/.brains\"; mkdir -p \"\$BRAINS_DIR/models\" && cd \"\$BRAINS_DIR\" && (for l in \"$appBrainsDir/$outputName\" \"/sdcard/LlamaProgrammer/.brains/$outputName\" \"/storage/emulated/0/LlamaProgrammer/.brains/$outputName\" \"/sdcard/WaylandDroid/.brains/$outputName\" \"\$HOME/storage/shared/LlamaProgrammer/.brains/$outputName\"; do [ -r \"\$l\" ] && [ -s \"\$l\" ] && [ ! -s \"\$BRAINS_DIR/$outputName\" ] && cp \"\$l\" \"\$BRAINS_DIR/$outputName\" 2>/dev/null && chmod 755 \"\$BRAINS_DIR/$outputName\" && break; done || true); (sh \"\$BRAINS_DIR/$outputName\" --server --nobrowser --host $bindHost --port $portVal || (command -v unzip >/dev/null 2>&1 || pkg install -y unzip; command -v llama-server >/dev/null 2>&1 || pkg install -y llama-cpp; [ -s \"\$BRAINS_DIR/$outputName\" ] && unzip -o \"\$BRAINS_DIR/$outputName\" '*.gguf' -d \"\$BRAINS_DIR/models\" >/dev/null 2>&1 || true; M=\$(ls -S \"\$BRAINS_DIR/models\"/*.gguf \"$appModelsDir\"/*.gguf /sdcard/LlamaProgrammer/.brains/models/*.gguf /sdcard/WaylandDroid/.brains/models/*.gguf 2>/dev/null | head -n1); [ -s \"\$M\" ] && llama-server -m \"\$M\" -c ${perf.contextSize} -t $threads -ngl ${hw.gpuLayers} --port $portVal --host $bindHost)) || echo 'ERRO: $outputName não encontrado.'"
+            return "$unlockPrefix; BRAINS_DIR=\"\$HOME/LlamaProgrammer/.brains\"; mkdir -p \"\$BRAINS_DIR/models\" && cd \"\$BRAINS_DIR\" && (for l in \"$appBrainsDir/$outputName\" \"/sdcard/LlamaProgrammer/.brains/$outputName\" \"/storage/emulated/0/LlamaProgrammer/.brains/$outputName\" \"/sdcard/WaylandDroid/.brains/$outputName\" \"\$HOME/storage/shared/LlamaProgrammer/.brains/$outputName\"; do [ -r \"\$l\" ] && [ -s \"\$l\" ] && [ ! -s \"\$BRAINS_DIR/$outputName\" ] && cp \"\$l\" \"\$BRAINS_DIR/$outputName\" 2>/dev/null && chmod 755 \"\$BRAINS_DIR/$outputName\" && break; done || true); (sh \"\$BRAINS_DIR/$outputName\" --server --nobrowser --host $bindHost --port $portVal $cliFlags || (command -v unzip >/dev/null 2>&1 || pkg install -y unzip; command -v llama-server >/dev/null 2>&1 || pkg install -y llama-cpp; [ -s \"\$BRAINS_DIR/$outputName\" ] && unzip -o \"\$BRAINS_DIR/$outputName\" '*.gguf' -d \"\$BRAINS_DIR/models\" >/dev/null 2>&1 || true; M=\$(ls -S \"\$BRAINS_DIR/models\"/*.gguf \"$appModelsDir\"/*.gguf /sdcard/LlamaProgrammer/.brains/models/*.gguf /sdcard/WaylandDroid/.brains/models/*.gguf 2>/dev/null | head -n1); [ -s \"\$M\" ] && llama-server -m \"\$M\" --host $bindHost --port $portVal $cliFlags -ngl ${hw.gpuLayers})) || echo 'ERRO: $outputName não encontrado.'"
         }
         if (modelName.endsWith(".llamafile", true)) {
-            return "$unlockPrefix; command -v llama-server >/dev/null 2>&1 || (pkg update -y && pkg install -y llama-cpp unzip); BRAINS_DIR=\"\$HOME/LlamaProgrammer/.brains\"; mkdir -p \"\$BRAINS_DIR/models\" && cd \"\$BRAINS_DIR\"; for l in \"$appBrainsDir/$outputName\" \"/sdcard/LlamaProgrammer/.brains/$outputName\" \"/sdcard/WaylandDroid/.brains/$outputName\" \"\$HOME/storage/shared/LlamaProgrammer/.brains/$outputName\" \"\$BRAINS_DIR/$outputName\"; do if [ -r \"\$l\" ] && [ -s \"\$l\" ]; then unzip -o \"\$l\" '*.gguf' -d \"\$BRAINS_DIR/models\" >/dev/null 2>&1 || true; break; fi; done; M=\$(ls -S \"\$BRAINS_DIR/models\"/*.gguf \"$appModelsDir\"/*.gguf /sdcard/LlamaProgrammer/.brains/models/*.gguf /sdcard/WaylandDroid/.brains/models/*.gguf 2>/dev/null | head -n1); if [ ! -s \"\$M\" ]; then curl -fL --retry 3 -C - -o \"\$BRAINS_DIR/$outputName.part\" '$rawUrl' && mv \"\$BRAINS_DIR/$outputName.part\" \"\$BRAINS_DIR/$outputName\" && unzip -o \"\$BRAINS_DIR/$outputName\" '*.gguf' -d \"\$BRAINS_DIR/models\" >/dev/null 2>&1 || true; M=\$(ls -S \"\$BRAINS_DIR/models\"/*.gguf 2>/dev/null | head -n1); fi; [ -s \"\$M\" ] && llama-server -m \"\$M\" -c ${perf.contextSize} -t $threads -ngl ${hw.gpuLayers} --port $portVal --host $bindHost || echo 'ERRO: Nenhum GGUF válido encontrado para $outputName.'"
+            return "$unlockPrefix; command -v llama-server >/dev/null 2>&1 || (pkg update -y && pkg install -y llama-cpp unzip); BRAINS_DIR=\"\$HOME/LlamaProgrammer/.brains\"; mkdir -p \"\$BRAINS_DIR/models\" && cd \"\$BRAINS_DIR\"; for l in \"$appBrainsDir/$outputName\" \"/sdcard/LlamaProgrammer/.brains/$outputName\" \"/sdcard/WaylandDroid/.brains/$outputName\" \"\$HOME/storage/shared/LlamaProgrammer/.brains/$outputName\" \"\$BRAINS_DIR/$outputName\"; do if [ -r \"\$l\" ] && [ -s \"\$l\" ]; then unzip -o \"\$l\" '*.gguf' -d \"\$BRAINS_DIR/models\" >/dev/null 2>&1 || true; break; fi; done; M=\$(ls -S \"\$BRAINS_DIR/models\"/*.gguf \"$appModelsDir\"/*.gguf /sdcard/LlamaProgrammer/.brains/models/*.gguf /sdcard/WaylandDroid/.brains/models/*.gguf 2>/dev/null | head -n1); if [ ! -s \"\$M\" ]; then curl -fL --retry 3 -C - -o \"\$BRAINS_DIR/$outputName.part\" '$rawUrl' && mv \"\$BRAINS_DIR/$outputName.part\" \"\$BRAINS_DIR/$outputName\" && unzip -o \"\$BRAINS_DIR/$outputName\" '*.gguf' -d \"\$BRAINS_DIR/models\" >/dev/null 2>&1 || true; M=\$(ls -S \"\$BRAINS_DIR/models\"/*.gguf 2>/dev/null | head -n1); fi; [ -s \"\$M\" ] && llama-server -m \"\$M\" --host $bindHost --port $portVal $cliFlags -ngl ${hw.gpuLayers} || echo 'ERRO: Nenhum GGUF válido encontrado para $outputName.'"
         }
-        return "$unlockPrefix; command -v llama-server >/dev/null 2>&1 || (pkg update -y && pkg install -y llama-cpp curl); BRAINS_DIR=\"\$HOME/LlamaProgrammer/.brains\"; mkdir -p \"\$BRAINS_DIR/models\" && cd \"\$BRAINS_DIR\"; M=\"\"; for p in \"$appModelsDir/$modelName\" \"/sdcard/LlamaProgrammer/.brains/models/$modelName\" \"/storage/emulated/0/LlamaProgrammer/.brains/models/$modelName\" \"/sdcard/WaylandDroid/.brains/models/$modelName\" \"\$HOME/storage/shared/LlamaProgrammer/.brains/models/$modelName\" \"\$BRAINS_DIR/models/$modelName\"; do if [ -r \"\$p\" ] && [ -s \"\$p\" ]; then M=\"\$p\"; break; fi; done; if [ -z \"\$M\" ]; then for l in \"$appBrainsDir/$outputName\" \"/sdcard/LlamaProgrammer/.brains/$outputName\" \"/sdcard/WaylandDroid/.brains/$outputName\" \"\$BRAINS_DIR/$outputName\"; do if [ -r \"\$l\" ] && [ -s \"\$l\" ]; then (command -v unzip >/dev/null 2>&1 || pkg install -y unzip) && unzip -o \"\$l\" '*.gguf' -d \"\$BRAINS_DIR/models\" >/dev/null 2>&1 || true; break; fi; done; M=\$(ls -S \"\$BRAINS_DIR/models\"/*.gguf 2>/dev/null | head -n1); fi; if [ ! -s \"\$M\" ]; then echo 'Baixando $modelName...'; curl -fL --retry 3 -C - -o \"\$BRAINS_DIR/models/$modelName.part\" '$rawUrl' && mv \"\$BRAINS_DIR/models/$modelName.part\" \"\$BRAINS_DIR/models/$modelName\" && M=\"\$BRAINS_DIR/models/$modelName\" || rm -f \"\$BRAINS_DIR/models/$modelName.part\"; fi; [ -s \"\$M\" ] && llama-server -m \"\$M\" -c ${perf.contextSize} -t $threads -ngl ${hw.gpuLayers} --port $portVal --host $bindHost || echo 'ERRO: Falha ao localizar ou baixar $modelName.'"
+        return "$unlockPrefix; command -v llama-server >/dev/null 2>&1 || (pkg update -y && pkg install -y llama-cpp curl); BRAINS_DIR=\"\$HOME/LlamaProgrammer/.brains\"; mkdir -p \"\$BRAINS_DIR/models\" && cd \"\$BRAINS_DIR\"; M=\"\"; for p in \"$appModelsDir/$modelName\" \"/sdcard/LlamaProgrammer/.brains/models/$modelName\" \"/storage/emulated/0/LlamaProgrammer/.brains/models/$modelName\" \"/sdcard/WaylandDroid/.brains/models/$modelName\" \"\$HOME/storage/shared/LlamaProgrammer/.brains/models/$modelName\" \"\$BRAINS_DIR/models/$modelName\"; do if [ -r \"\$p\" ] && [ -s \"\$p\" ]; then M=\"\$p\"; break; fi; done; if [ -z \"\$M\" ]; then for l in \"$appBrainsDir/$outputName\" \"/sdcard/LlamaProgrammer/.brains/$outputName\" \"/sdcard/WaylandDroid/.brains/$outputName\" \"\$BRAINS_DIR/$outputName\"; do if [ -r \"\$l\" ] && [ -s \"\$l\" ]; then (command -v unzip >/dev/null 2>&1 || pkg install -y unzip) && unzip -o \"\$l\" '*.gguf' -d \"\$BRAINS_DIR/models\" >/dev/null 2>&1 || true; break; fi; done; M=\$(ls -S \"\$BRAINS_DIR/models\"/*.gguf 2>/dev/null | head -n1); fi; if [ ! -s \"\$M\" ]; then echo 'Baixando $modelName...'; curl -fL --retry 3 -C - -o \"\$BRAINS_DIR/models/$modelName.part\" '$rawUrl' && mv \"\$BRAINS_DIR/models/$modelName.part\" \"\$BRAINS_DIR/models/$modelName\" && M=\"\$BRAINS_DIR/models/$modelName\" || rm -f \"\$BRAINS_DIR/models/$modelName.part\"; fi; [ -s \"\$M\" ] && llama-server -m \"\$M\" --host $bindHost --port $portVal $cliFlags -ngl ${hw.gpuLayers} || echo 'ERRO: Falha ao localizar ou baixar $modelName.'"
     }
 
     private fun buildTermuxSetupAndRunCommand(): String {
@@ -1407,8 +1583,7 @@ class LlamaProgrammerActivity : AppCompatActivity() {
         val argsText = buildArgsText(modelName).trimEnd()
         val runMode = nativeRunModes.getOrNull(selectedRunModeIndex)?.mode ?: "termux_llama_server"
         val hw = hardwareOptions.getOrNull(selectedHardwareIndex) ?: hardwareOptions[0]
-        val perf = perfOptions.getOrNull(selectedPerfIndex) ?: perfOptions[0]
-        val threads = resolveThreadsCount()
+        val cliFlags = buildCliFlagsSuffix()
         val appModelsDir = modelsDir.absolutePath
         val appBrainsDir = brainsDir.absolutePath
         val unlockPrefix = buildTermuxUnlockPrefix()
@@ -1439,7 +1614,7 @@ class LlamaProgrammerActivity : AppCompatActivity() {
                 appendLine("  [ -s \"\$BRAINS_DIR/models/$modelName\" ] && cp \"\$BRAINS_DIR/llamafile\" \"\$BRAINS_DIR/$outputName\" && (cd \"\$BRAINS_DIR/models\" && sh ../zipalign -j0 ../$outputName $modelName .args)")
                 appendLine("fi")
                 appendLine("LLAMAFILE_OK=0")
-                appendLine("if [ -s \"\$BRAINS_DIR/$outputName\" ]; then sh \"\$BRAINS_DIR/$outputName\" --server --nobrowser --host $bindHost --port $portVal && LLAMAFILE_OK=1 || LLAMAFILE_OK=0; fi")
+                appendLine("if [ -s \"\$BRAINS_DIR/$outputName\" ]; then sh \"\$BRAINS_DIR/$outputName\" --server --nobrowser --host $bindHost --port $portVal $cliFlags && LLAMAFILE_OK=1 || LLAMAFILE_OK=0; fi")
                 appendLine("if [ \"\$LLAMAFILE_OK\" = \"0\" ]; then")
                 appendLine("  echo 'Aviso: sh .llamafile falhou neste kernel (PHDR/APE). Iniciando via llama-server ARM64 nativo...'")
                 appendLine("  if [ ! -s \"\$BRAINS_DIR/models/$modelName\" ] && [ -s \"\$BRAINS_DIR/$outputName\" ]; then")
@@ -1450,7 +1625,7 @@ class LlamaProgrammerActivity : AppCompatActivity() {
                 appendLine("  [ ! -s \"\$M\" ] && M=\$(ls -S \"\$BRAINS_DIR/models\"/*.gguf \"$appModelsDir\"/*.gguf /sdcard/LlamaProgrammer/.brains/models/*.gguf /sdcard/WaylandDroid/.brains/models/*.gguf 2>/dev/null | head -n1)")
                 appendLine("  if [ ! -s \"\$M\" ]; then curl -fL --retry 3 -C - -o \"\$BRAINS_DIR/models/$modelName.part\" '$rawUrl' && mv \"\$BRAINS_DIR/models/$modelName.part\" \"\$BRAINS_DIR/models/$modelName\" && M=\"\$BRAINS_DIR/models/$modelName\"; fi")
                 appendLine("  command -v llama-server >/dev/null 2>&1 || (pkg update -y && pkg install -y llama-cpp)")
-                appendLine("  [ -s \"\$M\" ] && llama-server -m \"\$M\" -c ${perf.contextSize} -t $threads -ngl ${hw.gpuLayers} --port $portVal --host $bindHost || echo 'ERRO: Falha ao preparar $outputName / $modelName.'")
+                appendLine("  [ -s \"\$M\" ] && llama-server -m \"\$M\" --host $bindHost --port $portVal $cliFlags -ngl ${hw.gpuLayers} || echo 'ERRO: Falha ao preparar $outputName / $modelName.'")
                 append("fi")
             }
         }
@@ -1471,9 +1646,9 @@ class LlamaProgrammerActivity : AppCompatActivity() {
                 appendLine("  command -v unzip >/dev/null 2>&1 || pkg install -y unzip")
                 appendLine("  [ -s \"\$BRAINS_DIR/$outputName\" ] && unzip -o \"\$BRAINS_DIR/$outputName\" '*.gguf' -d \"\$BRAINS_DIR/models\" >/dev/null 2>&1 || true")
                 appendLine("  M=\$(ls -S \"\$BRAINS_DIR/models\"/*.gguf \"$appModelsDir\"/*.gguf /sdcard/LlamaProgrammer/.brains/models/*.gguf /sdcard/WaylandDroid/.brains/models/*.gguf 2>/dev/null | head -n1)")
-                appendLine("  if [ -s \"\$M\" ]; then llama-server -m \"\$M\" -c ${perf.contextSize} -t $threads -ngl ${hw.gpuLayers} --port $portVal --host $bindHost; else echo 'ERRO: Nenhum arquivo .gguf válido extraído ou baixado.'; fi")
+                appendLine("  if [ -s \"\$M\" ]; then llama-server -m \"\$M\" --host $bindHost --port $portVal $cliFlags -ngl ${hw.gpuLayers}; else echo 'ERRO: Nenhum arquivo .gguf válido extraído ou baixado.'; fi")
                 appendLine("else")
-                appendLine("  sh \"\$BRAINS_DIR/$outputName\" --server --nobrowser --host $bindHost --port $portVal")
+                appendLine("  sh \"\$BRAINS_DIR/$outputName\" --server --nobrowser --host $bindHost --port $portVal $cliFlags")
                 append("fi")
             }
         }
@@ -1516,14 +1691,14 @@ class LlamaProgrammerActivity : AppCompatActivity() {
             appendLine("EOF")
             appendLine("  if [ -n \"\$TERMUX_VERSION\" ] || [ -d /data/data/com.termux ]; then")
             appendLine("    command -v llama-server >/dev/null 2>&1 || (pkg update -y && pkg install -y llama-cpp)")
-            appendLine("    llama-server -m \"\$MODEL_PATH\" -c ${perf.contextSize} -t $threads -ngl ${hw.gpuLayers} --port $portVal --host $bindHost")
+            appendLine("    llama-server -m \"\$MODEL_PATH\" --host $bindHost --port $portVal $cliFlags -ngl ${hw.gpuLayers}")
             appendLine("  else")
             appendLine("    if [ ! -s \"\$BRAINS_DIR/$outputName\" ]; then")
             appendLine("      if [ ! -s \"\$BRAINS_DIR/llamafile\" ]; then curl -fL --retry 3 -o \"\$BRAINS_DIR/llamafile.part\" '$LLAMAFILE_BASE_URL/llamafile-$LLAMAFILE_VERSION' && mv \"\$BRAINS_DIR/llamafile.part\" \"\$BRAINS_DIR/llamafile\" && chmod 755 \"\$BRAINS_DIR/llamafile\"; fi")
             appendLine("      if [ ! -s \"\$BRAINS_DIR/zipalign\" ]; then curl -fL --retry 3 -o \"\$BRAINS_DIR/zipalign.part\" '$LLAMAFILE_BASE_URL/zipalign-$LLAMAFILE_VERSION' && mv \"\$BRAINS_DIR/zipalign.part\" \"\$BRAINS_DIR/zipalign\" && chmod 755 \"\$BRAINS_DIR/zipalign\"; fi")
             appendLine("      cp \"\$BRAINS_DIR/llamafile\" \"\$BRAINS_DIR/$outputName\" && (cd \"\$BRAINS_DIR/models\" && sh ../zipalign -j0 ../$outputName $modelName .args)")
             appendLine("    fi")
-            appendLine("    sh \"\$BRAINS_DIR/$outputName\" --server --nobrowser --host $bindHost --port $portVal")
+            appendLine("    sh \"\$BRAINS_DIR/$outputName\" --server --nobrowser --host $bindHost --port $portVal $cliFlags")
             appendLine("  fi")
             append("fi")
         }
@@ -2077,44 +2252,55 @@ class LlamaProgrammerActivity : AppCompatActivity() {
             }
 
             val hw = hardwareOptions.getOrNull(selectedHardwareIndex) ?: hardwareOptions[0]
-            val perf = perfOptions.getOrNull(selectedPerfIndex) ?: perfOptions[0]
             val threads = resolveThreadsCount()
+            val ctxSize = resolveContextSize()
 
             val cmd: List<String>? = when {
-                packagedLlamafile.exists() -> listOf(
-                    "sh",
-                    packagedLlamafile.absolutePath,
-                    "--server",
-                    "--nobrowser",
-                    "--host",
-                    bindHost,
-                    "--port",
-                    portVal.toString()
-                )
-                engineBin.exists() && ggufFile.exists() -> listOf(
-                    "sh",
-                    engineBin.absolutePath,
-                    "-m",
-                    ggufFile.absolutePath,
-                    "-c",
-                    perf.contextSize.toString(),
-                    "-n",
-                    "512",
-                    "--threads",
-                    threads.toString(),
-                    "--gpu",
-                    hw.backend,
-                    "-ngl",
-                    hw.gpuLayers.toString(),
-                    "--load-mode",
-                    "mmap",
-                    "--server",
-                    "--nobrowser",
-                    "--host",
-                    bindHost,
-                    "--port",
-                    portVal.toString()
-                )
+                packagedLlamafile.exists() -> buildList {
+                    add("sh")
+                    add(packagedLlamafile.absolutePath)
+                    add("--server")
+                    add("--nobrowser")
+                    add("--host")
+                    add(bindHost)
+                    add("--port")
+                    add(portVal.toString())
+                    add("--threads")
+                    add(threads.toString())
+                    add("--ctx-size")
+                    add(ctxSize.toString())
+                    if (useMlock) add("--mlock")
+                    if (useNoMmap) add("--no-mmap")
+                }
+                engineBin.exists() && ggufFile.exists() -> buildList {
+                    add("sh")
+                    add(engineBin.absolutePath)
+                    add("-m")
+                    add(ggufFile.absolutePath)
+                    add("--ctx-size")
+                    add(ctxSize.toString())
+                    add("-n")
+                    add("512")
+                    add("--threads")
+                    add(threads.toString())
+                    add("--gpu")
+                    add(hw.backend)
+                    add("-ngl")
+                    add(hw.gpuLayers.toString())
+                    if (useMlock) add("--mlock")
+                    if (useNoMmap) {
+                        add("--no-mmap")
+                    } else {
+                        add("--load-mode")
+                        add("mmap")
+                    }
+                    add("--server")
+                    add("--nobrowser")
+                    add("--host")
+                    add(bindHost)
+                    add("--port")
+                    add(portVal.toString())
+                }
                 else -> null
             }
 
