@@ -1,0 +1,6 @@
+{
+  "name": "Llama Programmer",
+  "description": "Android local LLM & llamafile server workstation split from WaylandDroid, with Termux/Ubuntu PRoot runners, model downloader/packager, LAN port forwarder, and Grifo Agent HTTP API compatibility.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
