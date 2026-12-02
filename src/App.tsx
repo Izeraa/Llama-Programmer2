@@ -240,8 +240,11 @@ const rawAndroidModules = import.meta.glob(
   { query: '?raw', import: 'default', eager: true }
 ) as Record<string, string>;
 
+const MASCOT_IMAGE_URL = '/assets/aistudio/file_000000005240820ebec8afda9c11607a_1cdfa8bc.png';
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabKey>('overview');
+  const [mascotError, setMascotError] = useState<boolean>(false);
 
   // Launcher generator state
   const [selectedPresetId, setSelectedPresetId] = useState<string>(MODEL_PRESETS[0].id);
@@ -461,7 +464,7 @@ export default function App() {
           <div className="space-y-8">
             {/* Hero Summary */}
             <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-              <div className="lg:col-span-8 bg-slate-900/60 border border-slate-800 rounded-xl p-6 flex flex-col justify-between">
+              <div className="lg:col-span-7 bg-slate-900/60 border border-slate-800 rounded-xl p-6 flex flex-col justify-between">
                 <div>
                   <div className="text-xs text-slate-400 mb-3">
                     <span>Split do WaylandDroid</span>
@@ -475,6 +478,10 @@ export default function App() {
                   </h1>
                   <p className="text-sm text-slate-300 leading-relaxed max-w-2xl">
                     O app foi enxugado para suas duas funções centrais: <strong className="text-slate-100">1) iniciar os modelos <span className="font-mono">.llamafile</span> / <span className="font-mono">.gguf</span> baixados e expor na rede (LAN)</strong>, e <strong className="text-slate-100">2) baixar e empacotar novos modelos</strong>. Removemos a camada PRoot (que intercepta syscalls via <span className="font-mono">ptrace</span> e derruba a velocidade de inferência) para rodar direto no binário nativo ARM64 (<span className="font-mono">llama-server</span> no Termux ou <span className="font-mono">sh .llamafile</span>) com máximo de tokens/s para o <strong className="text-slate-100">Grifo Agent</strong>.
+                  </p>
+                  <p className="text-xs text-slate-400 mt-4 leading-relaxed">
+                    Compatibilidade ativa: modelos já baixados em{' '}
+                    <span className="font-mono text-slate-300">WaylandDroid/.brains</span> continuam aparecendo na lista para execução imediata.
                   </p>
                 </div>
 
@@ -504,37 +511,58 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="lg:col-span-4 bg-slate-900/60 border border-slate-800 rounded-xl p-6 flex flex-col justify-between">
-                <div>
-                  <h2 className="text-sm font-semibold text-slate-200 mb-4">Resumo da Arquitetura</h2>
-                  <dl className="space-y-3 text-sm">
-                    <div className="flex items-center justify-between py-1.5 border-b border-slate-800/80">
-                      <dt className="text-slate-400">Módulos Gradle</dt>
-                      <dd className="font-mono text-slate-100 tabular-nums">:app · :common-core</dd>
-                    </div>
-                    <div className="flex items-center justify-between py-1.5 border-b border-slate-800/80">
-                      <dt className="text-slate-400">Modelos Pré-configurados</dt>
-                      <dd className="font-mono text-slate-100 tabular-nums">{MODEL_PRESETS.length} presets + URL</dd>
-                    </div>
-                    <div className="flex items-center justify-between py-1.5 border-b border-slate-800/80">
-                      <dt className="text-slate-400">Arquivos Android no Repo</dt>
-                      <dd className="font-mono text-slate-100 tabular-nums">{sourceEntries.length} arquivos</dd>
-                    </div>
-                    <div className="flex items-center justify-between py-1.5 border-b border-slate-800/80">
-                      <dt className="text-slate-400">Pasta no Aparelho</dt>
-                      <dd className="font-mono text-slate-100">/LlamaProgrammer/.brains</dd>
-                    </div>
-                    <div className="flex items-center justify-between py-1.5">
-                      <dt className="text-slate-400">Execução Padrão</dt>
-                      <dd className="font-mono text-emerald-400">ARM64 Nativo (Sem PRoot)</dd>
-                    </div>
-                  </dl>
+              <div className="lg:col-span-5 relative bg-slate-900/60 border border-slate-800 rounded-xl overflow-hidden min-h-[300px]">
+                {mascotError ? (
+                  <div className="w-full h-full min-h-[300px] bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950/50 flex flex-col items-center justify-center p-6 text-center">
+                    <Terminal className="w-10 h-10 text-emerald-400 mb-3" />
+                    <p className="text-sm font-semibold text-slate-100">Llama Programmer</p>
+                    <p className="text-xs text-slate-400 mt-1">Mascote e ícone oficial do APK Android</p>
+                  </div>
+                ) : (
+                  <img
+                    src={MASCOT_IMAGE_URL}
+                    alt="Mascote do Llama Programmer programando com óculos, fone Linux e caneca LLM Power ao lado de placa Llamafile"
+                    referrerPolicy="no-referrer"
+                    onError={() => setMascotError(true)}
+                    className="w-full h-full aspect-square lg:aspect-auto object-cover object-center block"
+                  />
+                )}
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/90 via-slate-950/45 to-transparent px-5 py-4">
+                  <p className="text-xs font-medium text-slate-100">
+                    Ícone oficial do APK &amp; cabeçalho nativo
+                  </p>
+                  <p className="text-[11px] text-slate-300 mt-0.5 font-mono">
+                    ic_launcher · ic_launcher_round · ic_app_logo
+                  </p>
                 </div>
+              </div>
+            </section>
 
-                <p className="text-xs text-slate-400 mt-4 leading-relaxed">
-                  Compatibilidade ativa: modelos já baixados em{' '}
-                  <span className="font-mono text-slate-300">WaylandDroid/.brains</span> continuam aparecendo na lista para execução imediata.
+            {/* Architecture Spec Strip */}
+            <section className="bg-slate-900/40 border border-slate-800 rounded-xl grid grid-cols-2 lg:grid-cols-5 divide-y lg:divide-y-0 lg:divide-x divide-slate-800">
+              <div className="p-4">
+                <p className="text-xs text-slate-400">Módulos Gradle</p>
+                <p className="text-sm font-mono font-semibold text-slate-100 mt-1 tabular-nums">:app · :common-core</p>
+              </div>
+              <div className="p-4">
+                <p className="text-xs text-slate-400">Catálogo</p>
+                <p className="text-sm font-mono font-semibold text-slate-100 mt-1 tabular-nums">
+                  {MODEL_PRESETS.length} presets + URL
                 </p>
+              </div>
+              <div className="p-4">
+                <p className="text-xs text-slate-400">Arquivos Android</p>
+                <p className="text-sm font-mono font-semibold text-slate-100 mt-1 tabular-nums">
+                  {sourceEntries.length} arquivos
+                </p>
+              </div>
+              <div className="p-4">
+                <p className="text-xs text-slate-400">Pasta no Aparelho</p>
+                <p className="text-sm font-mono font-semibold text-slate-100 mt-1">/LlamaProgrammer/.brains</p>
+              </div>
+              <div className="p-4 col-span-2 lg:col-span-1">
+                <p className="text-xs text-slate-400">Execução Padrão</p>
+                <p className="text-sm font-mono font-semibold text-emerald-400 mt-1">ARM64 Nativo (Sem PRoot)</p>
               </div>
             </section>
 

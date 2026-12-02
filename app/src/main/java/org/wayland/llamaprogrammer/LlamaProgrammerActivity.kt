@@ -28,6 +28,7 @@ import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
@@ -398,19 +399,44 @@ class LlamaProgrammerActivity : AppCompatActivity() {
             setPadding(dp(16), dp(24), dp(16), dp(36))
         }
 
-        // Header
-        root.addView(TextView(this).apply {
+        // Header com logo do app
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(12) }
+        }
+        val logoView = ImageView(this).apply {
+            setImageResource(R.drawable.ic_app_logo)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = cardDrawable("#1E293B", "#475569")
+            clipToOutline = true
+            contentDescription = "Logo do Llama Programmer"
+            layoutParams = LinearLayout.LayoutParams(dp(64), dp(64)).apply {
+                marginEnd = dp(12)
+            }
+        }
+        val headerTextCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        headerTextCol.addView(TextView(this).apply {
             text = "Llama Programmer"
             setTextColor(Color.parseColor("#F8FAFC"))
             textSize = 22f
             setTypeface(null, Typeface.BOLD)
         })
-        root.addView(TextView(this).apply {
+        headerTextCol.addView(TextView(this).apply {
             text = "llamafile · modelos locais · execução nativa ARM64 (sem PRoot) · LAN & Grifo Agent"
             setTextColor(Color.parseColor("#94A3B8"))
             textSize = 12f
-            setPadding(0, dp(4), 0, dp(10))
+            setPadding(0, dp(3), 0, 0)
         })
+        headerRow.addView(logoView)
+        headerRow.addView(headerTextCol)
+        root.addView(headerRow)
 
         // Storage path indicator
         val storageCard = LinearLayout(this).apply {
