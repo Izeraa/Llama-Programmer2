@@ -532,7 +532,7 @@ export default function App() {
           <div className="space-y-8">
             {/* Hero Summary */}
             <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-              <div className="lg:col-span-7 bg-slate-900/60 border border-slate-800 rounded-xl p-6 flex flex-col justify-between">
+              <div className="lg:col-span-8 bg-slate-900/60 border border-slate-800 rounded-xl p-6 flex flex-col justify-between">
                 <div>
                   <div className="text-xs text-slate-400 mb-3">
                     <span>Split do WaylandDroid</span>
@@ -579,27 +579,29 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="lg:col-span-5 relative bg-slate-900/60 border border-slate-800 rounded-xl overflow-hidden min-h-[300px]">
-                {mascotError ? (
-                  <div className="w-full h-full min-h-[300px] bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950/50 flex flex-col items-center justify-center p-6 text-center">
-                    <Terminal className="w-10 h-10 text-emerald-400 mb-3" />
-                    <p className="text-sm font-semibold text-slate-100">Llama Programmer</p>
-                    <p className="text-xs text-slate-400 mt-1">Mascote e ícone oficial do APK Android</p>
-                  </div>
-                ) : (
-                  <img
-                    src={MASCOT_IMAGE_URL}
-                    alt="Mascote do Llama Programmer programando com óculos, fone Linux e caneca LLM Power ao lado de placa Llamafile"
-                    referrerPolicy="no-referrer"
-                    onError={() => setMascotError(true)}
-                    className="w-full h-full aspect-square lg:aspect-auto object-cover object-center block"
-                  />
-                )}
-                <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/90 via-slate-950/45 to-transparent px-5 py-4">
+              <div className="lg:col-span-4 bg-slate-900/60 border border-slate-800 rounded-xl overflow-hidden flex flex-col">
+                <div className="flex-1 bg-[#1E1844] flex items-center justify-center min-h-[260px]">
+                  {mascotError ? (
+                    <div className="w-full h-full min-h-[260px] bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950/50 flex flex-col items-center justify-center p-6 text-center">
+                      <Terminal className="w-10 h-10 text-emerald-400 mb-3" />
+                      <p className="text-sm font-semibold text-slate-100">Llama Programmer</p>
+                      <p className="text-xs text-slate-400 mt-1">Mascote e ícone oficial do APK Android</p>
+                    </div>
+                  ) : (
+                    <img
+                      src={MASCOT_IMAGE_URL}
+                      alt="Mascote do Llama Programmer programando com óculos, fone Linux e caneca LLM Power ao lado de placa Llamafile"
+                      referrerPolicy="no-referrer"
+                      onError={() => setMascotError(true)}
+                      className="w-full h-full aspect-square object-contain block"
+                    />
+                  )}
+                </div>
+                <div className="border-t border-slate-800 bg-slate-900/80 px-5 py-3">
                   <p className="text-xs font-medium text-slate-100">
                     Ícone oficial do APK &amp; cabeçalho nativo
                   </p>
-                  <p className="text-[11px] text-slate-300 mt-0.5 font-mono">
+                  <p className="text-[11px] text-slate-400 mt-0.5 font-mono">
                     ic_launcher · ic_launcher_round · ic_app_logo
                   </p>
                 </div>

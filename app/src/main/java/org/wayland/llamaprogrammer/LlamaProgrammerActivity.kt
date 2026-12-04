@@ -420,8 +420,8 @@ class LlamaProgrammerActivity : AppCompatActivity() {
         }
         val logoView = ImageView(this).apply {
             setImageResource(R.drawable.ic_app_logo)
-            scaleType = ImageView.ScaleType.CENTER_CROP
-            background = cardDrawable("#1E293B", "#475569")
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            background = cardDrawable("#1E1844", "#475569")
             clipToOutline = true
             contentDescription = "Logo do Llama Programmer"
             layoutParams = LinearLayout.LayoutParams(dp(64), dp(64)).apply {
