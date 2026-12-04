@@ -94,6 +94,12 @@ object ModelCatalog {
             "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf"
         ),
         QwenPreset(
+            "Qwen 2.5 Coder 3B Q4_K_M (~2.0 GB · Código)",
+            "qwen2.5-coder-3b-instruct-q4_k_m.gguf",
+            "Qwen2.5-Coder-3B-Q4_K_M.llamafile",
+            "https://huggingface.co/Qwen/Qwen2.5-Coder-3B-Instruct-GGUF/resolve/main/qwen2.5-coder-3b-instruct-q4_k_m.gguf"
+        ),
+        QwenPreset(
             "SD-Turbo Imagem q4_0 (~1.8 GB · Imagem)",
             "sd-turbo-q4_0.llamafile",
             "SD-Turbo-q4_0.llamafile",
@@ -116,6 +122,12 @@ object ModelCatalog {
             "deepseek-coder-6.7b-instruct-Q3_K_L.gguf",
             "Deepseek-Coder-6.7B-Q3_K_L.llamafile",
             "https://huggingface.co/second-state/Deepseek-Coder-6.7B-Instruct-GGUF/resolve/main/deepseek-coder-6.7b-instruct-Q3_K_L.gguf"
+        ),
+        QwenPreset(
+            "Modelos Pesados: Qwen 2.5 Coder 7B Q4_K_M 1/2 (~3.7 GB · Código)",
+            "qwen2.5-coder-7b-instruct-q4_k_m-00001-of-00002.gguf",
+            "Qwen2.5-Coder-7B-Q4_K_M.llamafile",
+            "https://huggingface.co/Qwen/Qwen2.5-Coder-7B-Instruct-GGUF/resolve/main/qwen2.5-coder-7b-instruct-q4_k_m-00001-of-00002.gguf"
         ),
         QwenPreset(
             "Modelos Pesados: Qwen 2.5 Coder 7B f16 (~15.2 GB · Código)",

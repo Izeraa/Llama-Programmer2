@@ -129,6 +129,15 @@ const MODEL_PRESETS: ModelPreset[] = [
     url: 'https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf',
   },
   {
+    id: 'qwen25-coder-3b-q4',
+    label: 'Qwen 2.5 Coder 3B Q4_K_M',
+    category: 'code',
+    sizeLabel: '2.0 GB',
+    modelFileName: 'qwen2.5-coder-3b-instruct-q4_k_m.gguf',
+    outputLlamafileName: 'Qwen2.5-Coder-3B-Q4_K_M.llamafile',
+    url: 'https://huggingface.co/Qwen/Qwen2.5-Coder-3B-Instruct-GGUF/resolve/main/qwen2.5-coder-3b-instruct-q4_k_m.gguf',
+  },
+  {
     id: 'sd-turbo-q4',
     label: 'SD-Turbo Imagem q4_0',
     category: 'image',
@@ -165,6 +174,15 @@ const MODEL_PRESETS: ModelPreset[] = [
     url: 'https://huggingface.co/second-state/Deepseek-Coder-6.7B-Instruct-GGUF/resolve/main/deepseek-coder-6.7b-instruct-Q3_K_L.gguf',
   },
   {
+    id: 'qwen25-coder-7b-q4',
+    label: 'Qwen 2.5 Coder 7B Q4_K_M (1/2)',
+    category: 'heavy',
+    sizeLabel: '3.7 GB',
+    modelFileName: 'qwen2.5-coder-7b-instruct-q4_k_m-00001-of-00002.gguf',
+    outputLlamafileName: 'Qwen2.5-Coder-7B-Q4_K_M.llamafile',
+    url: 'https://huggingface.co/Qwen/Qwen2.5-Coder-7B-Instruct-GGUF/resolve/main/qwen2.5-coder-7b-instruct-q4_k_m-00001-of-00002.gguf',
+  },
+  {
     id: 'qwen25-coder-7b-f16',
     label: 'Qwen 2.5 Coder 7B f16',
     category: 'heavy',
@@ -193,7 +211,7 @@ const SPLIT_MATRIX = [
     capability: '2. Baixar modelos e empacotar',
     waylandDroid: 'Download HTTP Range + zipalign + .args',
     wineDroid: 'Removido',
-    llamaProgrammer: '16 presets + URL personalizada + StatFs + llamafile 0.10.6 + zipalign',
+    llamaProgrammer: '18 presets + URL personalizada + StatFs + llamafile 0.10.6 + zipalign',
   },
   {
     capability: 'Velocidade de inferência (Sem PRoot)',
@@ -974,7 +992,7 @@ export default function App() {
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
               <div className="flex items-center gap-1 p-1 bg-slate-900 border border-slate-800 rounded-lg w-fit">
                 {([
-                  ['all', 'Todos (16)'],
+                  ['all', `Todos (${MODEL_PRESETS.length})`],
                   ['code', 'Código'],
                   ['text', 'Texto'],
                   ['image', 'Imagem'],
